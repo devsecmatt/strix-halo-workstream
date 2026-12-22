@@ -1,0 +1,12 @@
+[Unit]
+Description=LLM dashboard (system + llama.cpp router metrics)
+After=network.target docker.service
+
+[Service]
+ExecStart=/usr/bin/env python3 __HOME__/llm-router/dashboard.py
+Environment=DASH_INI=__HOME__/llm-router/models.ini
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

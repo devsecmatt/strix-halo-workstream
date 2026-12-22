@@ -1,0 +1,62 @@
+# HTTPS front end for Open WebUI + dashboard (LAN + localhost only).
+# Caddy's built-in CA ("tls internal") issues and renews the certificates;
+# the root CA lives in the caddy-data volume:
+#   /data/caddy/pki/authorities/local/root.crt  (published at /ca.crt below).
+#
+# Fill placeholders (see RUNBOOK.md Phase 7):
+#   sed -e "s|__MACHINE_IP__|<MACHINE-IP>|g" \
+#       -e "s|__MACHINE_HOSTNAME__|$(hostname)|g" \
+#       templates/Caddyfile > ~/llm-router/Caddyfile
+
+{
+	# Caddy runs in a container: don't try to install the CA into a trust store.
+	skip_install_trust
+	# Clients that connect by IP send no SNI; fall back to the LAN IP's certificate.
+	default_sni __MACHINE_IP__
+	# Don't expose the admin API beyond localhost.
+	admin 127.0.0.1:2019
+}
+
+https://__MACHINE_IP__, https://localhost, https://127.0.0.1, https://__MACHINE_HOSTNAME__, https://__MACHINE_HOSTNAME__.local {
+	tls internal
+	encode zstd gzip
+
+	# LLM dashboard (system + llama.cpp router metrics).
+	handle /dashboard* {
+		redir /dashboard /dashboard/ 308
+		uri strip_prefix /dashboard
+		reverse_proxy 127.0.0.1:8090
+	}
+
+	# Optional: expose the OpenAI API over HTTPS (RUNBOOK.md Appendix C.1).
+	# Set --api-key on the router before uncommenting; the router itself has
+	# no auth.
+	# handle /router/* {
+	# 	uri strip_prefix /router
+	# 	reverse_proxy 127.0.0.1:8080 {
+	# 		flush_interval -1
+	# 	}
+	# }
+
+	# Open WebUI on the host network. Websockets and streaming pass through as-is.
+	reverse_proxy 127.0.0.1:3000 {
+		flush_interval -1
+	}
+}
+
+# Plain HTTP: hand out the public root CA certificate at /ca.crt (for installing
+# on client machines/phones), redirect everything else to HTTPS.
+http://__MACHINE_IP__, http://localhost, http://127.0.0.1, http://__MACHINE_HOSTNAME__, http://__MACHINE_HOSTNAME__.local {
+	@ca path /ca.crt
+	handle @ca {
+		root * /data/caddy/pki/authorities/local
+		file_server browse {
+			pass_thru
+		}
+		rename /ca.crt /root.crt
+		header Content-Type application/x-x509-ca-cert
+	}
+	handle {
+		redir https://{host}{uri} permanent
+	}
+}

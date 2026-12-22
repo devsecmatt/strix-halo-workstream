@@ -1,0 +1,6 @@
+[Unit]
+Description=Unload llama.cpp router model when memory headroom runs low
+
+[Service]
+Type=oneshot
+ExecStart=__HOME__/llm-router/oom-guard.sh
